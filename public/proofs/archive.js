@@ -1,9 +1,9 @@
 import {readBoard} from "../model/board.js";
-import {STATUSES} from "../model/print-run.js";
+import {approvalGate, STATUSES} from "../model/print-run.js";
 import {generateSwatch, printableRun, statusNames} from "../output/run-sheet.js";
 import {importRun, RUNS_KEY} from "../workspace/run-desk.js";
 import {nameFor} from "../workspace/proof-preferences.js";
-import {action, choices, dateTime, download, id, node, table} from "./components.js";
+import {action, choices, dateTime, download, id, node, pairList, table} from "./components.js";
 
 const MAX_UPLOAD = 256 * 1024;
 
@@ -99,16 +99,46 @@ export class ArchiveView {
     const caption = node("figcaption", run.recipe.stock);
     const drawing = node("div");
     drawing.innerHTML = generateSwatch(board, run.recipe, true);
-    graph.replaceChildren(caption, drawing);
+    graph.replaceChildren(caption, drawing, this.bearingPanel(run));
     const fields = this.edit.elements;
     fields.outcome.value = run.status;
     fields.comment.value = run.comment;
     this.syncRequirement();
   }
 
+  bearingPanel(run) {
+    const gate = approvalGate(run);
+    const {result} = gate;
+    const rows = [
+      ["纸料最小承载", result.requiredMm + " mm（按原稿每格 " + result.pitchMm + " mm）"],
+      ["承载结论", gate.ok
+        ? "每张纸片到外框都有全程达标的连接。"
+        : this.bearingFailure(result.failures[0])],
+    ];
+    const panel = node("div", undefined, "bearing-report");
+    panel.append(pairList(rows));
+    if (!gate.ok) {
+      const warning = node("p", "原归档不允许确认这份试刷；可用更粗的试版另作确认。", "bearing-blocked");
+      panel.append(warning);
+    }
+    return panel;
+  }
+
+  bearingFailure(worst) {
+    if (!worst.connected) {
+      return "有 " + worst.cellCount + " 格纸片到不了外框（悬空），没有可承载的连接。";
+    }
+    const neck = worst.neck.map(n => "第 " + (n.y + 1) + " 行第 " + (n.x + 1) + " 列").join("、");
+    return "最好连接只有 " + worst.widthMm + " mm，低于要求的 " + worst.requiredMm +
+      " mm；最窄处在 " + neck + "。";
+  }
+
   syncRequirement() {
     const fields = this.edit.elements;
     fields.comment.required = fields.outcome.value === "repeat";
+    const run = this.selected();
+    const blocked = fields.outcome.value === "approved" && run && !approvalGate(run).ok;
+    fields.outcome.setCustomValidity(blocked ? "承载未达标，不能确认这份试刷。" : "");
   }
 
   async keep(board, setup) {

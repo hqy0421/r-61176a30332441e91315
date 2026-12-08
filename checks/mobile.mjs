@@ -153,12 +153,24 @@ try {
     form.querySelector('button').click();
   })()`);
   await waitFor(() => evaluate('document.querySelector("#status")?.textContent.includes("结果已保存")'), 'saved judgement');
+  await waitFor(() => evaluate('document.querySelector(".bearing-report")?.textContent.includes("承载")'),
+    'bearing verdict shown for the one-cell bridge');
+  await evaluate(`(() => {
+    const form = document.querySelector('#run-review');
+    form.elements.outcome.value = 'approved';
+  })()`);
+  const blocked = await evaluate(`(() => {
+    const outcome = document.querySelector('#run-review').elements.outcome;
+    return outcome.validity.valid;
+  })()`);
+  assert.equal(blocked, false, 'approval blocked while the bearing requirement is not met');
   await evaluate('document.querySelector("#run-print").click()');
   const html = await waitFor(async () => {
     const name = (await readdir(home)).find(item => item.endsWith('-handoff.html'));
     return name ? textIfPresent(join(home, name)) : null;
   }, 'handoff HTML download');
   assert.match(html, /减少罩层后试刷/);
+  assert.match(html, /承载检查/);
   await command('Page.reload');
   await waitFor(() => evaluate('Boolean(document.querySelector("#archive tbody button"))'), 'proof archive reload');
   await evaluate('document.querySelector("[data-view=runs]").click()');

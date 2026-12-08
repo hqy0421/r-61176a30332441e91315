@@ -1,6 +1,17 @@
 import {blend, colour, contrast, readable} from "./colour.js";
 
 export const MAX_PASSES = 6;
+export const MIN_BEARING_FLOOR = 0.25;
+export const MIN_BEARING_CEIL = 40;
+
+function bearing(input) {
+  const value = input?.minBearingMm;
+  if (!Number.isFinite(value) || value < MIN_BEARING_FLOOR || value > MIN_BEARING_CEIL ||
+      Math.round(value * 100) / 100 !== value) {
+    throw new Error("纸料最小承载宽度须在 0.25 至 40 mm 之间，最多两位小数。");
+  }
+  return value;
+}
 
 export function words(source, label, length, optional = false) {
   if (typeof source !== "string") {
@@ -26,6 +37,7 @@ export function recipe(input) {
   const label = words(input.label, "配方名称", 38);
   const stock = words(input.stock, "纸材名称", 38);
   const paper = colour(input.paper, "纸色");
+  const minBearingMm = bearing(input);
   const notes = words(input.notes ?? "", "调色说明", 180, true);
   if (!Array.isArray(input.passes) || !input.passes.length || input.passes.length > MAX_PASSES) {
     throw new Error("每张试刷需要 1 至 " + MAX_PASSES + " 层墨。");
@@ -36,7 +48,7 @@ export function recipe(input) {
     }
     return {label: words(item.label, "墨层名称", 28), ink: colour(item.ink, "墨色"), cover: item.cover};
   });
-  return {label, stock, paper, notes, passes};
+  return {label, stock, paper, minBearingMm, notes, passes};
 }
 
 export const recipes = [
@@ -44,6 +56,7 @@ export const recipes = [
     label: "暖调单色",
     stock: "自然白卡纸",
     paper: "#f8f0dd",
+    minBearingMm: 4,
     notes: "先以半覆盖试刷，再视需要加深。",
     passes: [{label: "暖黑", ink: "#26332b", cover: 84}],
   },
@@ -51,6 +64,7 @@ export const recipes = [
     label: "冷纸叠墨",
     stock: "浅蓝纸",
     paper: "#d8e5ed",
+    minBearingMm: 3,
     notes: "同一开口叠两色，保留两层顺序。",
     passes: [
       {label: "海蓝底", ink: "#273f68", cover: 73},
@@ -59,8 +73,9 @@ export const recipes = [
   },
   {
     label: "黄纸淡墨",
-    stock: "素黄纸",
+    stock: "素黄薄纸",
     paper: "#f0dfae",
+    minBearingMm: 2,
     notes: "薄墨方案。留意试刷时纸和图案是否可分辨。",
     passes: [{label: "浅铜", ink: "#974b25", cover: 26}],
   },

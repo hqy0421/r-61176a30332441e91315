@@ -1,5 +1,6 @@
 import {boardMm} from "../model/board.js";
 import {inspectBoard} from "./inspection.js";
+import {evaluateBearing} from "./bearing.js";
 import {composite} from "../materials/recipes.js";
 
 function round(value) {
@@ -20,6 +21,25 @@ export function footprint(board, stats = inspectBoard(board)) {
   };
 }
 
+// 承载判定始终按这份稿件自身的格距（毫米）计算，改工作稿格距不会影响已归档记录。
+export function bearingReport(board, setup) {
+  const result = evaluateBearing(board, setup.minBearingMm);
+  return {
+    requiredMm: result.requiredMm,
+    requiredCells: result.requiredCells,
+    allMeet: result.allMeet,
+    failures: result.failures.map(failure => ({
+      connected: failure.connected,
+      cellCount: failure.cellCount,
+      widthMm: failure.widthMm,
+      widthCells: failure.widthCells,
+      neck: failure.neck,
+      path: failure.path,
+      cells: failure.cells,
+    })),
+  };
+}
+
 export function summarizeProof(board, setup) {
   const inspection = inspectBoard(board);
   const sample = composite(setup);
@@ -30,6 +50,7 @@ export function summarizeProof(board, setup) {
       canCut: inspection.canCut, openingCount: inspection.openCount,
       bridgeCount: inspection.gapCount, detached: inspection.islands.length,
     },
+    bearing: bearingReport(board, setup),
     dimensions,
     palette: sample,
   };

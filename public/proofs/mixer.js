@@ -4,13 +4,26 @@ import {generateSwatch} from "../output/run-sheet.js";
 import {nameFor} from "../workspace/proof-preferences.js";
 import {action, choices, decimals, download, field, id, node, paintCode, pairList, table} from "./components.js";
 
+function bearingLine(bearing) {
+  if (bearing.allMeet) {
+    return `每张纸片到外框都有 ≥ ${decimals(bearing.requiredMm)} mm 的全程连接`;
+  }
+  const worst = bearing.failures[0];
+  const rows = [...new Set(worst.neck.map(n => n.y + 1))].join("、");
+  return worst.connected
+    ? `最宽连接仅 ${decimals(worst.widthMm)} mm，不足 ${decimals(bearing.requiredMm)} mm（第 ${rows} 行颈口太窄）`
+    : `有 ${bearing.failures.reduce((sum, f) => sum + f.cellCount, 0)} 格纸片悬空，无连接`;
+}
+
 function showFootprint(summary) {
-  const {dimensions: d, inspection: i, palette} = summary;
+  const {dimensions: d, inspection: i, palette, bearing} = summary;
   const mm = d.dimension;
   return pairList([
     ["纸幅", `${decimals(mm.width)} × ${decimals(mm.height)} mm`],
     ["实际开口", `${decimals(d.openMm2)} mm² · 纸幅 ${decimals(d.coverage)}%`],
     ["留桥缺口", decimals(d.bridgeMm2) + " mm²"],
+    ["纸料最小承载", decimals(bearing.requiredMm) + " mm"],
+    ["承载检查", bearingLine(bearing)],
     ["纸底色", paintCode(palette.paper, palette.paperText)],
     ["最终混合色", paintCode(palette.final, palette.text)],
     ["纸墨对比", palette.separation.toFixed(2) + " : 1"],
@@ -63,6 +76,7 @@ export class Mixer {
     inputs.label.value = safe.label;
     inputs.stock.value = safe.stock;
     inputs.paper.value = safe.paper;
+    inputs.bearing.value = safe.minBearingMm;
     inputs.notes.value = safe.notes;
     this.rows.replaceChildren();
     for (const pass of safe.passes) this.addLayer(pass);
@@ -118,6 +132,7 @@ export class Mixer {
       cover: row.querySelector('[data-role="cover"]').valueAsNumber,
     }));
     return recipe({label: fields.label.value, stock: fields.stock.value, paper: fields.paper.value,
+                   minBearingMm: fields.bearing.valueAsNumber,
                    notes: fields.notes.value, passes});
   }
 

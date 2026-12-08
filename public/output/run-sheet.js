@@ -1,5 +1,5 @@
 import {boardMm, readBoard} from "../model/board.js";
-import {readRun} from "../model/print-run.js";
+import {approvalGate, readRun} from "../model/print-run.js";
 import {inspectBoard} from "../analysis/inspection.js";
 import {summarizeProof} from "../analysis/proof-metrics.js";
 import {pathsFor} from "./artifacts.js";
@@ -55,6 +55,7 @@ export function compareCSV(board, sides) {
   const rows = [[
     "稿件", "配方", "纸材", "纸色", "试刷后的墨色", "白纸与墨色对比",
     "宽 mm", "高 mm", "实开面积 mm2", "留桥面积 mm2", "悬空纸片", "可发普通裁版",
+    "最小承载 mm", "承载是否达标",
   ]];
   for (const side of sides) {
     const data = summarizeProof(board, side);
@@ -63,6 +64,7 @@ export function compareCSV(board, sides) {
       board.title, side.label, side.stock, side.paper, data.palette.final,
       data.palette.separation.toFixed(2), d.dimension.width, d.dimension.height,
       d.openMm2, d.bridgeMm2, data.inspection.detached, data.inspection.canCut ? "是" : "否",
+      data.bearing.requiredMm, data.bearing.allMeet ? "是" : "否",
     ]);
   }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
@@ -93,12 +95,25 @@ function recipeRows(data) {
   ).join("");
 }
 
-function measurements(data) {
+function bearingParagraph(gate) {
+  const {result} = gate;
+  if (gate.ok) {
+    return `<p>承载检查：每张纸片到外框都有全程 ≥ ${result.requiredMm} mm 的连接（原稿每格 ${result.pitchMm} mm）。</p>`;
+  }
+  const worst = result.failures[0];
+  const detail = worst.connected
+    ? `最好连接仅 ${worst.widthMm} mm，颈口在第 ${[...new Set(worst.neck.map(n => n.y + 1))].join("、")} 行附近。`
+    : `有 ${worst.cellCount} 格纸片悬空，没有可承载的连接。`;
+  return `<p>承载检查：要求 ≥ ${result.requiredMm} mm 未达标。${detail}原归档不允许确认，可用更粗的试版另作确认。</p>`;
+}
+
+function measurements(data, gate) {
   const {dimensions: d, palette, inspection: i} = data;
   return [
     `<p>纸幅 ${d.dimension.width} × ${d.dimension.height} mm，实际开口 ${d.openMm2} mm²，留桥缺口 ${d.bridgeMm2} mm²。</p>`,
     `<p>屏幕相对对比估算：${palette.separation.toFixed(2)} : 1。原版悬空片：${i.detached}。</p>`,
     `<p>原版裁版检查：${i.canCut ? "可发放" : "暂不可发放"}。</p>`,
+    bearingParagraph(gate),
   ].join("");
 }
 
@@ -107,6 +122,7 @@ export function printableRun(record, overlays = false) {
   const board = readBoard(run.board);
   const setup = run.recipe;
   const data = summarizeProof(board, setup);
+  const gate = approvalGate(run);
   const note = run.comment ? `<p class="note">${escape(run.comment)}</p>` : "";
   const times = "建立 " + run.created + " · 最后更新 " + run.modified;
   return [
@@ -115,7 +131,7 @@ export function printableRun(record, overlays = false) {
     "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\">",
     "<title>" + escape(board.title) + " 试刷交接</title><style>" + STYLES + "</style><body>",
     `<header><h1>${escape(board.title)}</h1><p>${escape(setup.label)} · ${statusNames[run.status]}</p><p>${times}</p>${note}</header>`,
-    `<article><h2>试刷纸样</h2><p>${escape(setup.stock)} · ${setup.paper}</p>${measurements(data)}`,
+    `<article><h2>试刷纸样</h2><p>${escape(setup.stock)} · ${setup.paper}</p>${measurements(data, gate)}`,
     `<figure><figcaption>屏幕试色</figcaption>${generateSwatch(board, setup, overlays)}</figure></article>`,
     "<article><h2>墨层顺序</h2><table><thead><tr><th scope='col'>步骤</th><th scope='col'>墨色</th><th scope='col'>覆盖</th><th scope='col'>混合色</th></tr></thead>",
     "<tbody>" + recipeRows(data.palette) + "</tbody></table>",

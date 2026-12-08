@@ -242,6 +242,18 @@ input[type=color] {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.bearing-report {
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  padding: .55rem .7rem;
+  margin: .6rem 0;
+  background: color-mix(in srgb, var(--ink) 5%, var(--paper));
+}
+.bearing-blocked {
+  color: var(--failure);
+  font-weight: 650;
+  margin: .45rem 0 0;
+}
 .table-wrap {
   max-width: 100%;
   overflow: auto;

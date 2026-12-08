@@ -9,10 +9,10 @@ import {addRecipe, getLibrary, removeRecipe} from "../public/materials/palette-l
 import {recipe, recipes} from "../public/materials/recipes.js";
 import {chooseVariants, variationModel} from "../public/materials/variation.js";
 import {readBoard} from "../public/model/board.js";
-import {recordRun} from "../public/model/print-run.js";
+import {approvalGate, recordRun} from "../public/model/print-run.js";
 import {buildArtifact, pathsFor} from "../public/output/artifacts.js";
 import {stripLayout, stripSVG, variationsCSV} from "../public/output/proof-strip.js";
-import {generateSwatch, printableRun} from "../public/output/run-sheet.js";
+import {compareCSV, generateSwatch, printableRun} from "../public/output/run-sheet.js";
 import {RunDesk, importRun} from "../public/workspace/run-desk.js";
 
 const demo = key => readBoard(JSON.parse(readFileSync(new URL("../public/samples/" + key + ".json", import.meta.url), "utf8")));
@@ -52,7 +52,7 @@ test("archival marks and earlier board contents survive reopen and duplicate imp
   const record = active.add(demo("loose"), recipes[0]);
   const other = new RunDesk(storage, time, () => "second-id");
   const updated = active.update(record.id, {status: "repeat", comment: "Use fewer passes"});
-  assert.throws(() => other.update(record.id, {status: "approved", comment: ""}), /重读/);
+  assert.throws(() => other.update(record.id, {status: "repeat", comment: "x"}), /重读/);
   const reread = new RunDesk(storage, time);
   assert.deepEqual(reread.get(record.id), updated);
   const incoming = importRun(JSON.stringify(updated));
@@ -60,6 +60,52 @@ test("archival marks and earlier board contents survive reopen and duplicate imp
   assert.equal(reread.state.list.length, 1);
   assert.match(printableRun(incoming, true), /Use fewer passes/);
   assert.match(printableRun(incoming, true), /viewBox="0 0 28 20"/);
+});
+
+test("bearing gate blocks confirmation of thin necks and islands, measured in real millimetres", () => {
+  const storage = memory();
+  const desk = new RunDesk(storage, time, () => "bearing-id");
+  // loose 有一片悬空：任何状态保存都可以，但「已确认」被门控拒绝。
+  const looseRun = desk.add(demo("loose"), recipes[0]);
+  assert.equal(approvalGate(looseRun).ok, false);
+  assert.throws(() => desk.update(looseRun.id, {status: "approved", comment: ""}), /悬空/);
+  // 非确认状态仍可保存，记录不会被门控改写。
+  const pulled = desk.update(looseRun.id, {status: "pulled", comment: "先试刷"});
+  assert.equal(pulled.status, "pulled");
+
+  // bridged（每格 2mm）的留桥是一格薄颈：要求 4mm 时不达标，要求 2mm 时达标。
+  const thickStock = {...recipes[0], minBearingMm: 4};
+  const thinStock = {...recipes[2], minBearingMm: 2};
+  const bridgedThick = recordRun("neck-thick", demo("bridged"), thickStock, time());
+  const gateThick = approvalGate(bridgedThick);
+  assert.equal(gateThick.ok, false);
+  assert.equal(gateThick.result.failures[0].widthMm, 2);
+  assert.ok(gateThick.result.failures[0].neck.some(n => n.y === 10));
+  assert.match(gateThick.reason, /2 mm/);
+  const bridgedThin = recordRun("neck-thin", demo("bridged"), thinStock, time());
+  assert.equal(approvalGate(bridgedThin).ok, true);
+
+  // 同一份图形用更粗的格距（每格 5mm）另建试版：1 格颈即 5mm，4mm 要求可达标。
+  const coarse = readBoard({...demo("bridged"), pitchMm: 5});
+  const coarserRun = recordRun("coarse", coarse, thickStock, time());
+  assert.equal(approvalGate(coarserRun).ok, true);
+
+  // 改工作稿格距不会替老记录重算：老记录仍保留 2mm 格距且仍不达标。
+  assert.equal(desk.get(looseRun.id).board.pitchMm, 2);
+  assert.equal(approvalGate(bridgedThick).ok, false);
+});
+
+test("the captured pitch and bearing requirement travel with the archived record", () => {
+  const storage = memory();
+  const desk = new RunDesk(storage, time, () => "cap-id");
+  const run = desk.add(demo("bridged"), {...recipes[0], minBearingMm: 3.5});
+  const reopened = importRun(JSON.stringify(run));
+  assert.equal(reopened.recipe.minBearingMm, 3.5);
+  assert.equal(reopened.board.pitchMm, 2);
+  const summary = summarizeProof(readBoard(reopened.board), reopened.recipe);
+  assert.equal(summary.bearing.requiredMm, 3.5);
+  assert.match(printableRun(reopened, true), /3\.5 mm/);
+  assert.match(compareCSV(demo("bridged"), [reopened.recipe]), /承载是否达标/);
 });
 
 test("limited variation produces actual independent samples and a true sized strip", () => {
